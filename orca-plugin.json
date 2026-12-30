@@ -1,0 +1,71 @@
+{
+  "manifestVersion": 2,
+  "id": "workspace-workbench",
+  "name": "一哥的工作台",
+  "version": "0.1.0",
+  "description": "See what your Orca bots, agents and tasks are doing in the current window, and start common workflows. Chinese interface. 跟着主窗口看 Bot、Agent 和任务的状态，并启动常用工作流。",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "The panel for a group of bots: finished tasks out of all tasks, unfinished work with bot portraits, and each member’s state"
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-group.png",
+      "alt": "A group chat: task progress, unfinished tasks sorted by urgency, and what each bot is doing"
+    },
+    {
+      "path": "images/screenshot-project.png",
+      "alt": "A project workspace: agents drawn as small moving characters, and the tasks sent to it"
+    },
+    {
+      "path": "images/screenshot-bench.png",
+      "alt": "The workflows tab: splitting requirements, reviewing, scheduling and cleanup checks, and the form that starts an agent"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.326"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "workspace-workbench",
+        "title": "一哥的工作台",
+        "icon": {
+          "path": "M6 4h4.5a1 1 0 0 1 0 2H10v6.5h9a1 1 0 0 1 1 1V18a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z M8 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2z M18 14.5h-8V20h6a2 2 0 0 0 2-2z M18 1.7c.36 2.55 1.75 3.94 4.3 4.3-2.55.36-3.94 1.75-4.3 4.3-.36-2.55-1.75-3.94-4.3-4.3 2.55-.36 3.94-1.75 4.3-4.3z",
+          "viewBox": "0 0 24 24",
+          "mode": "fill"
+        },
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "automation:read"
+    },
+    {
+      "kind": "automation:write"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ]
+}
