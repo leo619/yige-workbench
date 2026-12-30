@@ -14,6 +14,8 @@ export const isBot = (w: Pick<Workspace, 'path'>) => /[\\/]\.orca[\\/]bots[\\/]/
 export const isGroup = (w: Workspace) => /[\\/]\.orca[\\/]bots[\\/]group-/.test(w.path)
 /** Bot 的一个对话。事项没有关联对话时没有 id。 */
 export type Chat = { bot: string; id?: string; title?: string }
+/** 主聊天的名字。只用来认，显示时再翻译。 */
+export const HOME_CHAT = '主聊天'
 export const isGroupChat = (id?: string) => !!id?.startsWith('bot-group-member-')
 /** 任务的状态，按显示的先后排。halted：事项还写着「进行中」，最新的执行者却已失败或停止。 */
 export const taskOrder = ['needs', 'failed', 'halted', 'stopped', 'working', 'waiting', 'planned', 'done'] as const
@@ -29,7 +31,7 @@ export type Rest = { tasks: Task[]; done: number; failed: string[] }
 export type Face = { text: string; src?: string; color?: string }
 export type View = { scene: Scene; rest?: Rest }
 /** 点击后去哪里。终端定位不到就打开对话或工作区。home：这个对话的事项在等主人，去 Orca 右栏的「主页」。 */
-export type Jump = { terminalId?: string | null } & ({ chat: Chat } | { home: Chat } | { workspaceId: string })
+export type Jump = { terminalId?: string | null; /** 聊天的标签名，切不过去时告诉主人去哪里找。 */ tab?: string } & ({ chat: Chat } | { home: Chat } | { workspaceId: string })
 export type InstalledAgent = { id: string; name: string; default: boolean }
 export type ModelList = {
   /** false：Orca 不能给这个 Agent 列出或指定模型。 */

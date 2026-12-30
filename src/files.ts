@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fail } from './orca-cli'
+import { say } from './text'
 
 const MAX_ATTACHMENT = 10 * 1024 * 1024
 const MAX_WALK = 5000
@@ -59,28 +60,28 @@ export const pluginKey = (url: string) => /\/plugins\/([^/]+\.workspace-workbenc
 
 /** 只打开普通文件，不跟随符号链接。Windows 没有 O_NOFOLLOW，所以先看一眼再打开。 */
 export async function openPlain(path: string, flags: number) {
-  if (!(await lstat(path)).isFile()) throw fail('invalid_params', '不是普通文件。')
+  if (!(await lstat(path)).isFile()) throw fail('invalid_params', say('不是普通文件。'))
   const file = await open(path, flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   if ((await file.stat()).isFile()) return file
   await file.close()
-  throw fail('invalid_params', '不是普通文件。')
+  throw fail('invalid_params', say('不是普通文件。'))
 }
 
 /** 附件的总目录。中间任何一级被换成符号链接，就不再往里写，也不从里面删。 */
 async function attachmentRoot() {
   const data = process.env.ORCA_USER_DATA_PATH
-  if (!data) throw fail('unavailable', '找不到插件的数据目录，附件没有保存。')
+  if (!data) throw fail('unavailable', say('找不到插件的数据目录，附件没有保存。'))
   let folder = data
   for (const part of ['plugins-data', pluginKey(import.meta.url), 'attachments']) {
     folder = join(folder, part)
     await mkdir(folder).catch(() => {})
-    if (!(await lstat(folder)).isDirectory()) throw fail('unavailable', '附件目录被指到了别处，没有动它。')
+    if (!(await lstat(folder)).isDirectory()) throw fail('unavailable', say('附件目录被指到了别处，没有动它。'))
   }
   return folder
 }
 
 async function attachmentFolder(id: string) {
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw fail('invalid_params', '附件编号不对。')
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw fail('invalid_params', say('附件编号不对。'))
   return join(await attachmentRoot(), id)
 }
 
@@ -96,7 +97,7 @@ export async function putAttachment({ id, name, data }: { id?: string; name: str
   const path = join(folder, safeName(name))
   const bytes = Buffer.from(data, 'base64')
   if (!id) await mkdir(folder)
-  else if (!(await lstat(folder)).isDirectory()) throw fail('invalid_params', '附件编号不对。')
+  else if (!(await lstat(folder)).isDirectory()) throw fail('invalid_params', say('附件编号不对。'))
   const append = constants.O_WRONLY | constants.O_APPEND
   // 编号只认第一块建的那个文件：第一块必须新建，之后的必须已经在。
   const file = id ? await openPlain(path, append) : await open(path, append | constants.O_CREAT | constants.O_EXCL)
@@ -109,7 +110,7 @@ export async function putAttachment({ id, name, data }: { id?: string; name: str
   }
   if (tooLarge) {
     await removeAttachment(folder.slice(-36))
-    throw fail('too_large', '附件超过 10 MB。')
+    throw fail('too_large', say('附件超过 10 MB。'))
   }
   return { id: folder.slice(-36), path }
 }
@@ -117,6 +118,6 @@ export async function putAttachment({ id, name, data }: { id?: string; name: str
 export async function removeAttachment(id: string) {
   const folder = await attachmentFolder(id)
   const found = await lstat(folder).catch(() => null)
-  if (found && !found.isDirectory()) throw fail('invalid_params', '附件编号不对。')
+  if (found && !found.isDirectory()) throw fail('invalid_params', say('附件编号不对。'))
   await rm(folder, { recursive: true, force: true })
 }

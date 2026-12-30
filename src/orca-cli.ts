@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentChoice, Chat, Cleanup, InstalledAgent, LaunchResult, ModelList, Snapshot } from './protocol'
+import { HOME_CHAT, type AgentChoice, type Chat, type Cleanup, type InstalledAgent, type LaunchResult, type ModelList, type Snapshot } from './protocol'
+import { say } from './text'
 
 export type Run = (args: string[], timeoutMs: number) => Promise<unknown>
 export type Target = { id: string; hostId: string | null }
@@ -30,15 +31,15 @@ export const pinned = (args: string[]) => args.some(arg => arg.startsWith('--env
 
 export const runOrca: Run = (args, timeoutMs) => new Promise((resolve, reject) => {
   execFile(findCli(process.env, usable), [...pinned(args), '--json'], { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
-    if (error?.code === 'ENOENT') return reject(fail('unavailable', '找不到 orca 命令行，读不到 Agent 和模型。'))
-    if (error?.killed) return reject(fail('timeout', `Orca 命令行 ${Math.round(timeoutMs / 1000)} 秒没有返回。`))
+    if (error?.code === 'ENOENT') return reject(fail('unavailable', say('找不到 orca 命令行，读不到 Agent 和模型。')))
+    if (error?.killed) return reject(fail('timeout', say('Orca 命令行 {0} 秒没有返回。', Math.round(timeoutMs / 1000))))
     try {
       // 失败时退出码非 0，但标准输出仍是带错误码的 JSON。
       const answer = JSON.parse(stdout) as { ok: boolean; result?: unknown; error?: { code: string; message: string } }
       if (answer.ok) return resolve(answer.result)
-      reject(fail(answer.error?.code ?? 'action_failed', answer.error?.message ?? 'Orca 命令行失败。'))
+      reject(fail(answer.error?.code ?? 'action_failed', answer.error?.message ?? say('Orca 命令行失败。')))
     } catch {
-      reject(fail('action_failed', error?.message ?? 'Orca 命令行返回了看不懂的内容。'))
+      reject(fail('action_failed', error?.message ?? say('Orca 命令行返回了看不懂的内容。')))
     }
   })
 })
@@ -67,10 +68,10 @@ const scheduleEffort: Record<string, ((effort: string) => string) | null> = {
 }
 
 export function scheduleArgs({ agent, model, effort }: AgentChoice): string {
-  if (!Object.hasOwn(scheduleEffort, agent)) throw fail('invalid_params', '这个 Agent 的定时任务不能指定模型。')
+  if (!Object.hasOwn(scheduleEffort, agent)) throw fail('invalid_params', say('这个 Agent 的定时任务不能指定模型。'))
   const effortArgs = scheduleEffort[agent]
-  if (effort && !effortArgs) throw fail('invalid_params', '这个 Agent 的定时任务不能指定推理强度。')
-  if (/['\p{Cc}]/u.test(`${model}${effort ?? ''}`)) throw fail('invalid_params', '模型名含有不能用于定时任务的字符。')
+  if (effort && !effortArgs) throw fail('invalid_params', say('这个 Agent 的定时任务不能指定推理强度。'))
+  if (/['\p{Cc}]/u.test(`${model}${effort ?? ''}`)) throw fail('invalid_params', say('模型名含有不能用于定时任务的字符。'))
   return [`--model '${model}'`, effort && effortArgs?.(effort)].filter(Boolean).join(' ')
 }
 
@@ -96,14 +97,14 @@ export async function agentModels(run: Run, target: Target, agent: string, timeo
 
 // 面板等 120 秒就放弃，两次校验加上启动（60 秒）必须在那之前结束，否则会报了超时又照样启动。
 export async function checkChoice(run: Run, target: Target, { agent, model, effort }: AgentChoice) {
-  if (!(await installedAgents(run, target, 10_000)).some(a => a.id === agent)) throw fail('invalid_params', '所选 Agent 没有安装在这个工作区的主机上。')
+  if (!(await installedAgents(run, target, 10_000)).some(a => a.id === agent)) throw fail('invalid_params', say('所选 Agent 没有安装在这个工作区的主机上。'))
   if (!model) {
-    if (effort) throw fail('invalid_params', '指定推理强度前要先选模型。')
+    if (effort) throw fail('invalid_params', say('指定推理强度前要先选模型。'))
     return
   }
   const found = (await agentModels(run, target, agent, 40_000)).models.find(m => m.id === model)
-  if (!found) throw fail('invalid_params', '所选模型不在这个 Agent 的模型列表里。')
-  if (effort && !found.efforts.some(e => e.value === effort)) throw fail('invalid_params', '所选模型不支持这个推理强度。')
+  if (!found) throw fail('invalid_params', say('所选模型不在这个 Agent 的模型列表里。'))
+  if (effort && !found.efforts.some(e => e.value === effort)) throw fail('invalid_params', say('所选模型不支持这个推理强度。'))
 }
 
 // 不带 --surface：和 Orca 的新标签一样，按用户的「聊天界面」设置决定开聊天还是终端。
@@ -113,9 +114,9 @@ export async function launch(run: Run, target: Target, prompt: string, { agent, 
     ...(model ? [flag('model', model)] : []), ...(effort ? [flag('effort', effort)] : [])
   ], 60_000).catch((error: Error & { code?: string }) => {
     if (error.code !== 'timeout') throw error
-    throw fail('timeout', '启动请求没有及时返回，Agent 可能已经启动。请先在 Orca 里看一眼，再决定要不要重试。')
+    throw fail('timeout', say('启动请求没有及时返回，Agent 可能已经启动。请先在 Orca 里看一眼，再决定要不要重试。'))
   }) as { outcome: { kind: string }; prompt?: { outcome?: string } }
-  if (sent?.outcome === 'not-delivered') throw fail('action_failed', 'Agent 启动了，但提示词没有送到。草稿还在，请到 Orca 里看一眼再决定要不要重发。')
+  if (sent?.outcome === 'not-delivered') throw fail('action_failed', say('Agent 启动了，但提示词没有送到。草稿还在，请到 Orca 里看一眼再决定要不要重发。'))
   return { surface: outcome.kind === 'structured' ? 'chat' : 'terminal', confirmed: sent?.outcome !== 'unconfirmed' }
 }
 
@@ -130,7 +131,8 @@ export async function createWithModel(
   ], 30_000) as { automation: { id: string; extraAgentArgs?: string; launchSetup?: { surface?: string } } }
   if (automation.extraAgentArgs !== args || automation.launchSetup?.surface === 'chat') {
     const removed = await run(['automations', 'remove', flag('id', automation.id), ...environment(target.hostId)], 30_000).then(() => true, () => false)
-    throw fail('action_failed', `Orca 没有采用所选的模型，${removed ? '任务已撤销' : `请马上到 Orca 的自动化页删掉「${task.name}」（${automation.id}），它可能会按默认模型运行`}。`)
+    throw fail('action_failed', removed ? say('Orca 没有采用所选的模型，任务已撤销。')
+      : say('Orca 没有采用所选的模型，请马上到 Orca 的自动化页删掉「{0}」（{1}），它可能会按默认模型运行。', task.name, automation.id))
   }
   return automation.id
 }
@@ -167,7 +169,7 @@ export type Item = {
 export const isSnoozed = ({ snoozedUntil }: Item) => !!snoozedUntil && snoozedUntil > Date.now()
 
 export const itemChat = ({ owner, chat }: Item): Chat =>
-  ({ bot: owner.name, ...(chat ? { id: chat.id } : {}), ...(chat?.kind === 'home' ? { title: '主聊天' } : chat?.title ? { title: chat.title } : {}) })
+  ({ bot: owner.name, ...(chat ? { id: chat.id } : {}), ...(chat?.kind === 'home' ? { title: HOME_CHAT } : chat?.title ? { title: chat.title } : {}) })
 
 /** 本机的 Bot。配对服务器连上时，它的 Bot 也会列出来，但在这里查不到它们的事项。 */
 export async function localBots(run: Run) {

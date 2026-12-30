@@ -5,6 +5,7 @@ import { expand, urlsIn } from './composer'
 import { agents, bot, botView, cleanup, context, empty, group, groupView, installed, modelLists, populated, projectView, tasks } from './fixtures'
 import { start } from './panel'
 import type { View } from './protocol'
+import { say, t, table, type Key } from './text'
 
 // shortcut: 只实现面板用到的 DOM 方法，没有布局和 HTML 解析；样式、悬停和图片缩放靠真机检查。
 class El {
@@ -47,10 +48,22 @@ let focused: El | null = null
 let root = new El('div')
 const documentElement = new El('html')
 let reduced = false
-const onDocument: Record<string, () => void> = {}
+const onDocument: Record<string, (e?: unknown) => void> = {}
+let clipboard: string | null = null
+/** 浏览器的复制命令：发一个 copy 事件，由监听的人填内容。 */
+const works = (name: string) => {
+  let text: string | null = null
+  let kept = false
+  onDocument[name]?.({ clipboardData: { setData: (_: string, value: string) => { text = value } }, preventDefault: () => { kept = true } })
+  if (kept) clipboard = text
+  return kept
+}
+let copying = works
 Object.assign(globalThis, { matchMedia: () => ({ matches: reduced }), document: {
   hidden: false,
-  addEventListener: (type: string, run: () => void) => { onDocument[type] = run },
+  addEventListener: (type: string, run: (e?: unknown) => void) => { onDocument[type] = run },
+  removeEventListener: (type: string) => { delete onDocument[type] },
+  execCommand: (name: string) => copying(name),
   documentElement,
   // 元素被换掉以后，焦点就不在它身上了。
   get activeElement() { return root.contains(focused) ? focused : null },
@@ -74,7 +87,7 @@ function checkMessage(value: unknown) {
   if (JSON.stringify(value).length > 65536) throw hostError('too_large', 'message too large')
 }
 
-type Options = { requests?: Record<string, (input: never) => unknown>; storage?: Record<string, JsonValue>; storageError?: () => boolean; beforeSet?: (key: string) => unknown }
+type Options = { requests?: Record<string, (input: never) => unknown>; storage?: Record<string, JsonValue>; storageError?: () => boolean; beforeSet?: (key: string) => unknown; locale?: () => string }
 
 async function mount(options: Options = {}) {
   const calls: { name: string; input: unknown }[] = []
@@ -89,6 +102,7 @@ async function mount(options: Options = {}) {
     ...options.requests
   } as Record<string, (input: unknown) => unknown>
   const orca = {
+    get locale() { return options.locale?.() ?? 'zh-CN' },
     on: (event: string, run: (payload: unknown) => unknown) => { handlers[event] = run; return { dispose() {} } },
     plugin: { request: async (name: string, input: unknown) => { checkMessage(input); calls.push({ name, input }); return requests[name](input) } },
     storage: {
@@ -316,8 +330,8 @@ test('goes to the source only when pressed, and says when it cannot', async () =
   assert.equal(view.count('jump'), 0)
 
   await view.overview()
-  assert.deepEqual(await press('需要同意'), { terminalId: 'term:1', workspaceId: context.workspaceId })
-  assert.deepEqual(await press('普通聊天'), { terminalId: null, workspaceId: context.workspaceId }, '不是 Bot 的对话，去它的工作区')
+  assert.deepEqual(await press('需要同意'), { terminalId: 'term:1', workspaceId: context.workspaceId, tab: '需要同意' })
+  assert.deepEqual(await press('普通聊天'), { terminalId: null, workspaceId: context.workspaceId, tab: '普通聊天' }, '不是 Bot 的对话，去它的工作区，并带上标签名')
   assert.deepEqual(await press('Bot 的聊天'), { terminalId: null, chat: { bot: '小助手', id: 'id-Bot 的聊天' } })
   assert.deepEqual(await press('闲置夹具'), { workspaceId: 'workspace:idle' })
   assert.equal(view.count('jump'), 4)
@@ -355,8 +369,58 @@ test('follows a group: members, unfinished work first, and what is done out of e
   assert.equal(focused, view.byId(`fold-idle-${group.id}`))
   await view.click(view.byId('open-task-t-halted'))
   assert.deepEqual(view.input('jump'), { chat: { bot: '乙', id: 'bot-group-member-2', title: group.name } })
+  const jumps = view.count('jump')
   await view.click(view.byId('open-talk-bot-group-member-1'))
-  assert.deepEqual(view.input('jump'), { chat: { bot: '甲', id: 'bot-group-member-1', title: group.name } })
+  assert.equal(view.count('jump'), jumps, '点成员是复制 @，不再跳到本来就开着的群')
+})
+
+test('copies a mention of the member that was pressed, and only says so when it worked', async () => {
+  const named = { ...groupView, scene: { ...groupView.scene, talks: [...groupView.scene.talks, { chat: { bot: 'UI 大 师', id: 'spaced' }, state: 'done' as const, at: 1 }] } }
+  const view = await mount(following({ [group.id]: named }, () => group.id))
+  const mac = (platform: string) => Object.defineProperty(globalThis, 'navigator', { value: { platform }, configurable: true })
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!
+  clipboard = null
+  mac('MacIntel')
+  await view.click(view.byId('open-talk-spaced'))
+  assert.equal(clipboard, '@UI 大 师\t', '制表符让带空格的名字也断得开')
+  assert.match(root.text, /已复制 @UI 大 师，点一下输入框再按 ⌘V。/)
+  mac('Win32')
+  await view.press('还有 1 个空闲')
+  await view.click(view.byId('open-talk-bot-group-member-3'))
+  assert.equal(clipboard, '@闲着的\t', '收起的空闲成员也能点')
+  assert.match(root.text, /再按 Ctrl\+V。/)
+  assert.ok(!/主窗口已经是/.test(root.text))
+  // 命令说不行、说行却没让写、直接报错，都不能说已复制。
+  for (const broken of [() => false, () => true, () => { throw new Error('denied') }]) {
+    copying = broken
+    await view.click(view.byId('open-talk-spaced'))
+    assert.match(root.text, /没能复制。请自己选中并复制：@UI 大 师/)
+    assert.ok(!/已复制/.test(root.text))
+  }
+  copying = works
+  assert.equal(clipboard, '@闲着的\t')
+  assert.equal(onDocument.copy, undefined, '不留监听，主人自己复制时不受影响')
+  assert.equal(view.count('jump'), 0)
+  Object.defineProperty(globalThis, 'navigator', before)
+})
+
+test('does not copy a member name with characters that are unsafe to paste, and does not repeat them', async () => {
+  const unsafe = ['\n', '\r', '\t', '\u0000', '\u001b', '\u007f', '\u0085', '\u009b', '\u2028', '\u2029', '\u061c', '\u200e', '\u200f', '\u202a', '\u202e', '\u2066', '\u2069']
+  const talks = unsafe.map((char, i) => ({ chat: { bot: `甲${char}乙`, id: `unsafe-${i}` }, state: 'done' as const, at: 1 }))
+  const view = await mount(following({ [group.id]: { ...groupView, scene: { ...groupView.scene, talks } } }, () => group.id))
+  let copies = 0
+  copying = write => { copies++; return works(write) }
+  clipboard = null
+  for (const [i, char] of unsafe.entries()) {
+    const name = `U+${char.charCodeAt(0).toString(16)}`
+    await view.click(view.byId(`open-talk-unsafe-${i}`))
+    const toast = view.find(el => /^toast/.test(el.attrs.class)).text
+    assert.match(toast, /没有复制：这个名字里有不能粘贴的字符。请在输入框里自己输入 @ 选择。/, name)
+    assert.ok(!toast.includes(char) && !/甲|乙/.test(toast), name)
+  }
+  copying = works
+  assert.equal(copies, 0)
+  assert.equal(clipboard, null)
 })
 
 test('follows a bot by chat, and a project by agent and task', async () => {
@@ -374,7 +438,7 @@ test('follows a bot by chat, and a project by agent and task', async () => {
   assert.equal((plain.children[0] as El).attrs.class, 'face small', '没有头像也留出位置，标题才对得齐')
   await view.click(view.find(el => el.tag === 'button' && el.text.includes('需要反馈')))
   assert.equal(view.count('jump'), before + 1)
-  assert.deepEqual(view.input('jump'), { terminalId: 'term:2', workspaceId: context.workspaceId })
+  assert.deepEqual(view.input('jump'), { terminalId: 'term:2', workspaceId: context.workspaceId, tab: '需要反馈' })
 })
 
 test('says the same about a task in its portrait, its label, the counts and the bar', async () => {
@@ -590,6 +654,144 @@ test('starts agents in the last project, never in a bot or group folder', async 
   assert.deepEqual(await form({ 'last-project': 'workspace:idle' }, context.workspaceId), [context.workspaceId, context.workspaceId])
   assert.deepEqual(await form({ 'last-project': 'workspace:gone' }, group.id), ['', 'workspace:gone'], '已经删掉的就让主人自己选')
   assert.deepEqual(await form({}, bot.id), ['', null])
+})
+
+/** 把夹具里的中文名字换成字母。剩下的中文就一定是界面自己的。 */
+const latin = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('主聊天', '\u0001').replace(/[\u3000-\u9fff\uff00-\uffef]/g, 'x').replaceAll('\u0001', '主聊天')) as T
+const shownTexts = () => [root, ...root.all].flatMap(el => [...el.children.filter(c => typeof c === 'string'), el.attrs.title, el.attrs['aria-label'], el.attrs.placeholder]).filter(text => !!text) as string[]
+
+for (const locale of ['en-GB', 'ja', 'ko']) {
+  test(`leaves no Chinese on any page when Orca is in ${locale}`, async () => {
+    const seen = new Set<string>()
+    const look = () => { for (const text of shownTexts()) seen.add(text) }
+    let broken = false
+    let current = group.id
+    const [one, idle] = populated.workspaces
+    const snapshot = () => latin({ ...populated, currentId: current, described: !broken, truncated: broken,
+      workspaces: [one, { ...idle, projectId: one.projectId }, { ...idle, id: 'ws:3', projectId: one.projectId }, { ...idle, id: 'ws:4', hostId: 'ssh:far' }, bot, group],
+      details: [
+        { id: one.id, agents: (['working', 'waiting', 'done'] as const).flatMap(state => [undefined, 'failed', 'interrupted'].map((stopped, i) => ({ ...agents.agents[0], terminalId: `${state}${i}`, state, title: null, ...(stopped ? { stopped } : {}) }))) },
+        { id: idle.id, agents: agents.agents }, { id: 'ws:3', agents: null }, { id: 'ws:4', agents: [] }, { id: bot.id, agents: [] }, { id: group.id, agents: [] }
+      ] })
+    const more = (view: View): View => ({ scene: { ...view.scene, talks: [...view.scene.talks, ...(['running', 'failed', 'stopped', 'idle'] as const).map((state, i) => ({ chat: { bot: 'b', id: `c${i}` }, state, at: 1 }))] },
+      rest: { ...view.rest!, done: 60, tasks: [...view.rest!.tasks, { id: 'none', title: null, state: 'stopped', at: 1 }, { id: 'lone', title: 'x', state: 'failed', at: 1 }] } })
+    const oops = () => { throw hostError('invalid_params', say('不是普通文件。')) }
+    const requests: Options['requests'] = {
+      'team.snapshot': () => broken ? oops() : snapshot(), 'team.scene': () => broken ? oops() : latin(more(all[current]).scene), 'team.rest': () => latin(more(all[current]).rest),
+      'jump': () => say('找不到群聊「{0}」，请在左侧栏打开。', 'g'), 'schedule.list': () => broken ? oops() : latin({ ...tasks, truncated: true, automations: [...tasks.automations, { ...tasks.automations[0], enabled: false, schedule: null }] }),
+      'cleanup.preview': () => broken ? oops() : latin(cleanup), 'agents.installed': () => broken ? oops() : installed, 'agents.models': (input: { agent: string }) => broken ? oops() : modelLists[input.agent],
+      'workflow.launch': () => ({ surface: 'terminal', confirmed: true }), 'schedule.create': () => ({ existed: true })
+    }
+    const view = await mount({ requests, locale: () => locale, storage: { 'personal-notes-v2': { text: 'note', refs: [] } } })
+    for (const place of [group.id, bot.id, one.id]) {
+      current = place
+      await view.press(t('刷新'))
+      look()
+      for (const id of root.all.filter(el => el.attrs.class === 'fold').map(el => el.id)) await view.click(view.byId(id))
+      look()
+    }
+    await view.click(root.all.find(el => el.attrs.class === 'card row' && el.tag === 'button')!)
+    look()
+    await view.overview()
+    look()
+    for (const title of ['拆需求', '审阅任务', '做一个插件', '建定时任务', '马上巡检', '腾磁盘空间', '归档做完的任务', '我记得的'] as const) {
+      await view.press(t('能做什么'))
+      look()
+      await view.card(title)
+      look()
+      if (!root.all.some(el => el.id === 'composer')) continue
+      for (const agent of title === '我记得的' ? [] : installed) { await view.fill('Agent', agent.id); look() }
+      await view.write(`${view.box().value} @`)
+      look()
+      await view.key(view.box(), 'Enter')
+      await view.paste('', [new File(['x'], 'a.pdf')])
+      look()
+      await view.press(t(title === '我记得的' ? '保存笔记' : title === '建定时任务' ? '确认创建定时任务' : '确认启动 Agent'))
+      look()
+    }
+    await view.press(t('能做什么'))
+    await view.press(t('每日巡检'))
+    look()
+    await view.press(t('现在检查'))
+    look()
+    broken = true
+    await view.press(t('现在检查'))
+    look()
+    for (const title of ['建定时任务', '马上巡检'] as const) { await view.press(t('能做什么')); await view.card(title); look() }
+    await view.press(t('队伍'))
+    await view.press(t('刷新'))
+    look()
+    assert.ok(seen.size > 150, `看过的文字太少：${seen.size}`)
+    const known = Object.keys(table) as Key[]
+    const leaked = [...seen].filter(text => locale === 'ja'
+      // 日文也用汉字，只能看有没有整句没翻的中文。
+      ? known.some(key => table[key][1] !== key && (text === key || (key.length > 5 && !key.includes('{') && text.includes(key))))
+      : /[\u3000-\u9fff\uff00-\uffef]/.test(text))
+    assert.deepEqual(leaked, [])
+    assert.equal(documentElement.attrs.lang, locale === 'ja' ? 'ja-JP' : 'en-US')
+  })
+}
+
+test('switches language once Orca says which one it uses, keeping what was typed', async () => {
+  // 握手之前只知道系统语言。
+  let locale = 'en-US'
+  const view = await mount({ ...following(all, () => group.id), locale: () => locale })
+  await view.card('拆需求')
+  assert.match(view.box().value, /^Split the request below/)
+  const arrive = async (next: string) => { locale = next; await view.emit('theme', { colorScheme: 'dark' }) }
+  await arrive('ja')
+  assert.match(view.box().value, /^次の要件を/, '没动过的预填内容跟着换')
+  assert.deepEqual(root.all.filter(el => el.attrs.role === 'tab').map(el => el.text), ['チーム', 'ワークフロー'])
+  await view.write('自分で書いた内容')
+  await arrive('zh-TW')
+  assert.equal(view.box().value, '自分で書いた内容', '自己写的不动')
+  assert.match(root.text, /确认启动 Agent/)
+  await saved()
+  assert.equal((view.storage['draft:拆需求'] as { text: string }).text, '自分で書いた内容', '换了语言还是同一份草稿')
+})
+
+test('reads what a Chinese panel stored, whatever the language now', async () => {
+  const last = { at: Date.now(), ready: 2, blocked: 1, off: false }
+  const storage: Record<string, JsonValue> = {
+    'personal-notes': '旧笔记', 'personal-notes-refs': [], 'draft:拆需求': { text: '旧草稿 @我记得的 ', refs: [{ kind: 'notes', label: '我记得的', value: 'personal-notes' }], at: 1 },
+    'daily-check-enabled': true, 'daily-check-last': last, 'last-tab': 'bench', 'last-project': 'workspace:idle'
+  }
+  const kept = structuredClone(storage)
+  for (const locale of ['en', 'ja', 'zh-CN']) {
+    const view = await mount({ ...following(all, () => group.id, { 'workflow.launch': () => ({ surface: 'chat', confirmed: false }) }), storage, locale: () => locale })
+    assert.equal(view.find(el => el.attrs.role === 'switch').attrs['aria-checked'], 'true')
+    assert.match(root.text, { en: /2 can be cleaned up, 1 needs attention first/, ja: /2 件は整理可能、1 件は先に対応が必要/, 'zh-CN': /2 个可以清理，1 个要先处理/ }[locale]!)
+    await view.card('我记得的')
+    assert.equal(view.box().value, '旧笔记')
+    await view.press(t('返回'))
+    await view.card('拆需求')
+    assert.equal(view.box().value, '旧草稿 @我记得的 ')
+    assert.deepEqual(view.chips(), ['我记得的'])
+    assert.match(view.find(el => el.tag === 'pre').text, /旧笔记/, '旧草稿里的引用照样展开')
+    assert.equal(view.control(t('目标项目 / 工作区')).value, 'workspace:idle')
+    assert.deepEqual(storage, kept, '只看不改')
+  }
+})
+
+test('keeps one name for the notes in a draft that was started in another language', async () => {
+  const draft = { text: '看 @我记得的 ', refs: [{ kind: 'notes', label: '我记得的', value: 'personal-notes' }], at: 1 }
+  const view = await mount({ storage: { 'draft:拆需求': draft, 'personal-notes-v2': { text: 'rules', refs: [] } }, locale: () => 'en' })
+  await view.card('拆需求')
+  await view.write('看 @我记得的 @My no')
+  await view.write('看 @我记得的 @notes')
+  await view.key(view.box(), 'Enter')
+  assert.equal(view.box().value, '看 @我记得的 @我记得的 ')
+  await view.write('看 @我记得的 ')
+  assert.match(view.find(el => el.tag === 'pre').text, /rules/, '删掉一处，另一处还算数')
+})
+
+test('writes dates the way each language does', async () => {
+  const at = new Date(2026, 11, 29, 15, 26).getTime()
+  const seen = async (locale: string) => {
+    await mount({ locale: () => locale, storage: { 'last-tab': 'bench', 'daily-check-last': { at, ready: 0, blocked: 0, off: false } } })
+    return root.text.match(/(上次检查|Last check|前回の確認): (.*?)(现在检查|Check now|今すぐ確認)/)?.[2]
+  }
+  assert.deepEqual([await seen('zh-CN'), await seen('en'), await seen('ja')], ['12月29日 周二 15:26', 'Dec 29 Tue 15:26', '12月29日 火 15:26'])
 })
 
 test('writes names and agent text as plain text', async () => {

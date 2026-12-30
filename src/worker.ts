@@ -7,6 +7,7 @@ import {
 } from './orca-cli'
 import { isBot, isGroup, isGroupChat, type Chat, type Snapshot, type View } from './protocol'
 import { readRest, readScene } from './scene'
+import { say } from './text'
 
 export default function activate(orca: OrcaWorkerApi): void {
   register(orca, runOrca)
@@ -16,7 +17,7 @@ export function register(orca: OrcaWorkerApi, run: Run): void {
   const findTarget = async (workspaceId: string) => {
     const { workspaces } = await orca.host.call('workspace.list')
     const target = workspaces.find(w => w.id === workspaceId)
-    if (!target) throw fail('invalid_params', '找不到所选工作区，请刷新后重选。')
+    if (!target) throw fail('invalid_params', say('找不到所选工作区，请刷新后重选。'))
     return target
   }
 
@@ -34,11 +35,11 @@ export function register(orca: OrcaWorkerApi, run: Run): void {
     const name = group ? title ?? await chatTitle(run, bot, id) : bot
     const { workspaces } = await orca.host.call('workspace.list')
     const found = workspaces.filter(w => isBot(w) && isGroup(w) === group && w.name === name)
-    if (found.length !== 1) throw fail('not_found', `找不到${group ? '群聊' : ' Bot '}「${name ?? '未命名'}」，请在左侧栏打开。`)
+    if (found.length !== 1) throw fail('not_found', !name ? say('找不到这个群聊，请在左侧栏打开。') : say(group ? '找不到群聊「{0}」，请在左侧栏打开。' : '找不到 Bot「{0}」，请在左侧栏打开。', name))
     const here = group && (await orca.host.call('workspace.readContext'))?.workspaceId === found[0].id
     await orca.host.call('workspace.open', { workspaceId: found[0].id })
-    if (here) return `主窗口已经是「${name}」这个群。`
-    return id && !group ? `这个对话没能打开，已转到「${bot}」的主页。` : ''
+    if (here) return say('主窗口已经是「{0}」这个群。', name)
+    return id && !group ? say('这个对话没能打开，已转到「{0}」的主页。', bot) : ''
   }
 
   // 等主人处理的事项列在 Orca 右栏的「主页」里。没有公开的办法直接切到那个页签：
@@ -46,11 +47,11 @@ export function register(orca: OrcaWorkerApi, run: Run): void {
   const openHome = async ({ bot, id, title }: Chat) => {
     const [{ workspaces }, context] = await Promise.all([orca.host.call('workspace.list'), orca.host.call('workspace.readContext')])
     const here = workspaces.find(w => w.id === context?.workspaceId)
-    if (here && isBot(here) && (isGroup(here) ? isGroupChat(id) && here.name === title : here.name === bot)) return '这件事在 Orca 的「主页」里等你，点右栏最上面的「主页」就能看到。'
+    if (here && isBot(here) && (isGroup(here) ? isGroupChat(id) && here.name === title : here.name === bot)) return say('这件事在 Orca 的「主页」里等你，点右栏最上面的「主页」就能看到。')
     const found = workspaces.filter(w => isBot(w) && !isGroup(w) && w.name === bot)
-    if (found.length !== 1) throw fail('not_found', `找不到 Bot「${bot}」，请在左侧栏打开它，再点右栏的「主页」。`)
+    if (found.length !== 1) throw fail('not_found', say('找不到 Bot「{0}」，请在左侧栏打开它，再点右栏的「主页」。', bot))
     await orca.host.call('workspace.open', { workspaceId: found[0].id })
-    return `已打开「${bot}」。这件事在右栏的「主页」里等你，如果还停在这个面板，点最上面的「主页」。`
+    return say('已打开「{0}」。这件事在右栏的「主页」里等你，如果还停在这个面板，点最上面的「主页」。', bot)
   }
 
   // 主窗口切到任务页或 Bot 主页时 Orca 会关掉面板，切回来重新打开。上次的内容留在这里。
@@ -116,14 +117,15 @@ export function register(orca: OrcaWorkerApi, run: Run): void {
   })
 
   // 只在主人点击时由面板调用。
-  orca.panels.handle('jump', async ({ terminalId, ...place }) => {
+  orca.panels.handle('jump', async ({ terminalId, tab, ...place }) => {
     if (terminalId && await orca.host.call('terminal.focus', { terminalId }).then(({ focused }) => focused, () => false)) return ''
     if ('chat' in place) return openChat(place.chat)
     if ('home' in place) return openHome(place.home)
     await orca.host.call('workspace.open', place)
     // 只到了工作区，它可能本来就开着，得告诉主人剩下一步。工作区条目不带 terminalId，到这里就对了。
-    if (terminalId) return '没能定位到这个终端，它可能已经退出。只打开了它的工作区。'
-    return terminalId === null ? '已打开工作区。Orca 不能直接切到某个聊天，请点它的标签。' : ''
+    if (terminalId) return say('没能定位到这个终端，它可能已经退出。只打开了它的工作区。')
+    if (terminalId === null && tab) return say('它的聊天在标签「{0}」里，请点那个标签。', tab)
+    return terminalId === null ? say('已打开工作区。Orca 不能直接切到某个聊天，请点它的标签。') : ''
   })
 
   orca.panels.handle('agents.installed', async ({ workspaceId }) => installedAgents(run, await findTarget(workspaceId)))
@@ -133,7 +135,7 @@ export function register(orca: OrcaWorkerApi, run: Run): void {
 
   orca.panels.handle('files.search', async ({ workspaceId, query }) => {
     const { path, hostId } = await findTarget(workspaceId)
-    if (hostId && hostId !== 'local') throw fail('unavailable', '工作区在别的主机上，这里列不出它的文件。')
+    if (hostId && hostId !== 'local') throw fail('unavailable', say('工作区在别的主机上，这里列不出它的文件。'))
     return { root: path, paths: await searchFiles(path, query) }
   })
   orca.panels.handle('attachment.put', putAttachment)

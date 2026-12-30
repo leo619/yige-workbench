@@ -1,5 +1,6 @@
 import { askBots, fail, flag, isSnoozed, itemChat, localBots, type Item, type Run } from './orca-cli'
-import { isBot, isGroupChat, type Rest, type Scene, type Talk, type Task } from './protocol'
+import { HOME_CHAT, isBot, isGroupChat, type Rest, type Scene, type Talk, type Task } from './protocol'
+import { say } from './text'
 
 /** --full 的翻页位置放在 page 里。 */
 type Page = { nextCursor?: string; page?: { nextCursor?: string } }
@@ -31,7 +32,7 @@ const items = async (run: Run, bot: string, ...filter: string[]) =>
   (await pages<Page & { items: Item[] }>(run, ['bot', 'item', 'list', flag('bot', bot), ...filter])).flatMap(page => page.items)
 
 function toTalk(bot: string, { id, title, home, lastActivityAt, lastSaid, lastTurn }: BotChat): Talk {
-  const name = home ? '主聊天' : title
+  const name = home ? HOME_CHAT : title
   // 去掉加粗和代码的标记，只留一行。
   const said = lastSaid?.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim().slice(0, 120)
   return {
@@ -97,7 +98,7 @@ export async function readRest(run: Run, place: Pick<Scene, 'kind' | 'name' | 't
 const isAlive = ({ workerState, projection }: Worker) => workerState !== 'succeeded' && !dead.has(workerState) && projection.liveness?.verdict !== 'exited'
 
 async function workspaceTasks(run: Run, tree: string | null): Promise<Rest> {
-  if (!tree) throw fail('not_found', '认不出这个工作区，读不到派给它的任务。')
+  if (!tree) throw fail('not_found', say('认不出这个工作区，读不到派给它的任务。'))
   // 从新到旧。
   const workers = (await pages<Page & { workers: Worker[] }>(run, ['orchestration', 'worker-list', '--full'])).flatMap(page => page.workers)
     .filter(worker => worker.projection.workspace?.id === tree)

@@ -238,6 +238,7 @@ button.card:hover .arrow, button.card:focus-visible .arrow { color: var(--sky); 
 /* 每项连着自己的数字和圆点，只在两项之间换行。 */
 .counts { display: flex; flex-wrap: wrap; }
 .counts span { white-space: nowrap; }
+:root:not(:lang(zh)) .counts { column-gap: 6px; }
 .counts i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; background: currentColor; border-radius: 50%; }
 /* 三种没在动的，用三档中性灰分开。主题自带的次要文字色可能偏蓝，不用它。 */
 i.nobody { color: color-mix(in srgb, var(--orca-foreground) 88%, var(--orca-background)); }

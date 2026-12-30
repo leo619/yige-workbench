@@ -40,3 +40,5 @@ declare module 'node:path' {
 type Bytes = { toString(encoding: 'base64' | 'latin1' | 'utf8'): string; subarray(start: number, end?: number): Bytes } & Uint8Array
 declare const Buffer: { from(data: string, encoding?: 'base64' | 'latin1'): Bytes; alloc(size: number): Bytes }
 declare const process: { env: Record<string, string | undefined> }
+/** 测试用来找源文件，Node 20.11 起有。 */
+interface ImportMeta { readonly dirname: string }

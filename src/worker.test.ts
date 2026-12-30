@@ -8,6 +8,7 @@ import { pluginKey, safeName, searchFiles } from './files'
 import { agents, bot, capabilities, context, group, listing, tasks } from './fixtures'
 import { askBots, findCli, launch, localBots, pinned, scheduleArgs, targetArgs, type Run } from './orca-cli'
 import type { Jump } from './protocol'
+import { hear } from './text'
 import * as main from './worker'
 
 /** Orca 只收纯 JSON：值为 undefined 的字段会让整个返回值被拒。 */
@@ -76,7 +77,7 @@ test('opens the bot home for work that waits for the owner, but never leaves a p
   const from = async (workspaceId: string, chat: { bot: string; id?: string; title?: string } = home) => {
     host.respond('workspace.readContext', { ...context, workspaceId })
     const before = host.callsOf('workspace.open').length
-    const said = await worker.request('jump', { home: chat })
+    const said = hear(await worker.request('jump', { home: chat }))
     return [host.callsOf('workspace.open').slice(before).map(call => (call as { workspaceId: string }).workspaceId), said]
   }
   const stay = '这件事在 Orca 的「主页」里等你，点右栏最上面的「主页」就能看到。'
@@ -87,7 +88,7 @@ test('opens the bot home for work that waits for the owner, but never leaves a p
   assert.deepEqual(await from(other.id), [[bot.id], go], '别的 Bot 主页里没有这条')
   assert.deepEqual(await from(group.id, { ...home, title: '别的群' }), [[bot.id], go])
   assert.deepEqual(await from(group.id, { bot: bot.name, id: 'home', title: '主聊天' }), [[bot.id], go])
-  await assert.rejects(() => from(context.workspaceId, { bot: '不在了' }), /找不到 Bot「不在了」/)
+  await assert.rejects(() => from(context.workspaceId, { bot: '不在了' }), /找不到 Bot「\{0\}」.*不在了/)
   await worker.deactivate()
 })
 
@@ -106,7 +107,7 @@ test('jumps to the terminal, and falls back to the chat, its group or the worksp
   }) }, { host })
   const jump = async (input: Jump) => {
     const before = host.callsOf('workspace.open').length
-    said = await worker.request('jump', input)
+    said = hear(await worker.request('jump', input))
     return host.callsOf('workspace.open').slice(before).map(call => (call as { workspaceId: string }).workspaceId)
   }
   let said = ''
@@ -120,6 +121,9 @@ test('jumps to the terminal, and falls back to the chat, its group or the worksp
   assert.match(said, /没能定位到这个终端/)
   assert.deepEqual(await jump({ terminalId: null, workspaceId }), [workspaceId])
   assert.match(said, /不能直接切到某个聊天/, '工作区可能本来就开着，不说就像没反应')
+  assert.deepEqual(await jump({ terminalId: null, workspaceId, tab: '修登录' }), [workspaceId])
+  assert.equal(said, '它的聊天在标签「修登录」里，请点那个标签。')
+  assert.equal(host.callsOf('terminal.focus').length, 3, '聊天没有终端可以定位')
   assert.deepEqual(await jump({ workspaceId }), [workspaceId])
   assert.equal(said, '')
   assert.equal(host.callsOf('terminal.focus').length, 3)
@@ -137,7 +141,7 @@ test('jumps to the terminal, and falls back to the chat, its group or the worksp
   host.respond('workspace.readContext', { ...context, workspaceId: group.id })
   await jump({ chat: { bot: bot.name, id: 'bot-group-member-1', title: group.name } })
   assert.equal(said, '主窗口已经是「夹具群」这个群。', '不说就像没反应')
-  await assert.rejects(() => worker.request('jump', { chat: { bot: bot.name, id: 'bot-group-member-3', title: '已解散' } }), /找不到群聊「已解散」/)
+  await assert.rejects(() => worker.request('jump', { chat: { bot: bot.name, id: 'bot-group-member-3', title: '已解散' } }), /找不到群聊「\{0\}」.*已解散/)
   assert.equal(opened.length, 2)
   await worker.deactivate()
 })

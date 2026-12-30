@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "workspace-workbench",
   "name": "一哥的工作台",
-  "version": "0.1.0",
-  "description": "See what your Orca bots, agents and tasks are doing in the current window, and start common workflows. Chinese interface. 跟着主窗口看 Bot、Agent 和任务的状态，并启动常用工作流。",
+  "version": "0.2.0",
+  "description": "See what your Orca bots, agents and tasks are doing in the current window, and start common workflows. 跟着主窗口看 Bot、Agent 和任务的状态，并启动常用工作流。 メインウィンドウに合わせてボット、Agent、タスクの状態を表示し、いつもの作業を始められます。",
   "license": "MIT",
   "icon": "images/icon.png",
   "cover": {
@@ -13,15 +13,25 @@
   "screenshots": [
     {
       "path": "images/screenshot-group.png",
-      "alt": "A group chat: task progress, unfinished tasks sorted by urgency, and what each bot is doing"
+      "alt": "A group chat in English: task progress, unfinished tasks sorted by urgency, and what each bot is doing"
     },
     {
       "path": "images/screenshot-project.png",
-      "alt": "A project workspace: agents drawn as small moving characters, and the tasks sent to it"
+      "alt": "A project workspace in English: agents drawn as small moving characters, and the tasks sent to it"
     },
     {
       "path": "images/screenshot-bench.png",
-      "alt": "The workflows tab: splitting requirements, reviewing, scheduling and cleanup checks, and the form that starts an agent"
+      "alt": "The workflows tab in English: splitting requests, reviewing, scheduling and cleanup checks, and the form that starts an agent"
+    },
+    {
+      "path": "images/screenshot-group.zh-CN.png",
+      "alt": "The same group chat view in Chinese",
+      "caption": "中文界面"
+    },
+    {
+      "path": "images/screenshot-group.ja.png",
+      "alt": "The same group chat view in Japanese",
+      "caption": "日本語の表示"
     }
   ],
   "engines": {

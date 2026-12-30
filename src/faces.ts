@@ -40,7 +40,7 @@ const mascots = new Map<string, Promise<string>>()
 async function mascot(dir: string, id: string) {
   // 文件名带哈希，每个版本都不同。
   const name = (await readdir(dir)).find(file => file.startsWith(`${id}-`) && file.endsWith('.svg'))
-  if (!name) throw new Error(`没有 ${id}`)
+  if (!name) throw new Error(id)
   return readFile(join(dir, name), 'utf8')
 }
 
@@ -51,7 +51,7 @@ async function readSmall(path: string, limit: number) {
     const bytes = Buffer.alloc(limit + 1)
     let length = 0
     for (let read = -1; read && length <= limit; length += read) read = (await file.read(bytes, length, bytes.length - length)).bytesRead
-    if (length > limit) throw new Error('文件太大')
+    if (length > limit) throw new Error('too large')
     return bytes.subarray(0, length)
   } finally {
     await file.close()
